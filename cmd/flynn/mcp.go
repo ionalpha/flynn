@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -33,13 +32,17 @@ func runMCP(args []string, dataDir string) error {
 	// keeps the flags after the verb, since flag parsing stops at the first
 	// non-flag argument.
 	if len(args) < 1 || args[0] != "serve" {
-		return errors.New("usage: flynn mcp serve [--read-only] [--workdir DIR]")
+		return usageErr("mcp serve")
 	}
 	fs := flag.NewFlagSet("mcp serve", flag.ContinueOnError)
 	readOnly := fs.Bool("read-only", false, "expose only the read tools (read, glob, grep); deny write, edit, and shell")
 	workdir := fs.String("workdir", "", "directory the tools operate in (default: current directory)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
+	}
+	// A stray word stops the flag parse, which would drop a --read-only written after it.
+	if fs.NArg() > 0 {
+		return usageErrf("mcp serve", "unexpected argument %q", fs.Arg(0))
 	}
 
 	dir := *workdir

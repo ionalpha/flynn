@@ -23,6 +23,7 @@ import (
 	"github.com/ionalpha/flynn/llm"
 	"github.com/ionalpha/flynn/memory/curate"
 	"github.com/ionalpha/flynn/resource"
+	"github.com/ionalpha/flynn/sandbox"
 	"github.com/ionalpha/flynn/session"
 	"github.com/ionalpha/flynn/skill/skilltool"
 	"github.com/ionalpha/flynn/storage/sqlite"
@@ -71,11 +72,19 @@ type replSession struct {
 	// modelSpec is the "provider:model" string of the model the session currently
 	// drives, shown by /model and updated when /model switches it.
 	modelSpec string
+	// modelSource is where modelSpec came from (see [modelChoice]); empty once /model
+	// switches it, because then a person chose it in the session.
+	modelSource string
 
 	// notice, when set, surfaces an out-of-band session note (currently the recall
 	// summary) to the user. The full-screen shell appends it to the transcript; the
 	// line interface prints it. Nil discards it, so a non-interactive run is quiet.
 	notice func(string)
+
+	// grantStatus, when set, shows the first Windows sandbox grant of a large working
+	// directory, which can take minutes, instead of leaving the turn looking hung. Nil
+	// shows nothing.
+	grantStatus func(sandbox.GrantProgress)
 
 	// gates carries the session's approval policy and the prompter that resolves a
 	// pause. The full-screen shell installs its own prompter (the modal overlay) when it
@@ -184,9 +193,9 @@ func (s *replSession) loop(ctx context.Context, in lineReader, sigCh <-chan os.S
 		}
 		if _, err := s.runTurn(ctx, line, nil, sigCh); err != nil {
 			if errors.Is(err, context.Canceled) {
-				_, _ = fmt.Fprintln(s.out, "  (turn cancelled)")
+				s.plainBlock(blockCancelled, "turn cancelled")
 			} else {
-				_, _ = fmt.Fprintf(s.out, "  error: %v\n", err)
+				s.plainBlock(blockError, "error: "+err.Error())
 			}
 		}
 	}

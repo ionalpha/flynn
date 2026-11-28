@@ -18,6 +18,7 @@ import (
 	"github.com/ionalpha/flynn/llm"
 	"github.com/ionalpha/flynn/mission"
 	"github.com/ionalpha/flynn/resource"
+	"github.com/ionalpha/flynn/sandbox"
 	"github.com/ionalpha/flynn/skill/skilltool"
 	"github.com/ionalpha/flynn/state"
 )
@@ -38,6 +39,8 @@ func (s *replSession) runTurn(ctx context.Context, userText string, images []llm
 
 	turnCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// A nil grantStatus reports nothing.
+	turnCtx = sandbox.WithGrantProgress(turnCtx, s.grantStatus)
 
 	if sigCh != nil {
 		watchStop := make(chan struct{})
@@ -147,6 +150,9 @@ func (s *replSession) driveTurn(turnCtx context.Context, run *governed.Run, user
 		return "", err
 	}
 	if s.started {
+		if err := adoptNamedRun(turnCtx, s.out, run, s.runID, s.cwd); err != nil {
+			return "", err
+		}
 		if err := run.Resume(turnCtx, s.runID); err != nil {
 			return "", err
 		}
@@ -168,6 +174,7 @@ func (s *replSession) driveTurn(turnCtx context.Context, run *governed.Run, user
 	// A resumed run reaches here with its id already known, so this is the first point
 	// at which every kind of turn has a stream to write the decision to.
 	if !s.projectRecorded {
+		recordModelChoice(turnCtx, s.out, s.store.Log(), modelChoice{Spec: s.modelSpec, Source: s.modelSource}, s.runID)
 		recordProjectDecision(turnCtx, s.out, s.store.Log(), s.project, s.runID)
 		recordSelection(turnCtx, s.out, s.store.Log(), s.selection, s.runID)
 		s.projectRecorded = true
@@ -176,6 +183,11 @@ func (s *replSession) driveTurn(turnCtx context.Context, run *governed.Run, user
 	result, transcript, lastSeq, runErr := renderStream(s.out, events, s.verbose, s.observer)
 	if lastSeq > s.lastSeq {
 		s.lastSeq = lastSeq
+	}
+	// The user's message goes in too, so /compact and the end-of-session distil see what
+	// each turn was asked, not only what the agent did.
+	if userText != "" {
+		s.transcript = append(s.transcript, llm.Text(llm.RoleUser, userText))
 	}
 	s.transcript = append(s.transcript, transcript...)
 	if runErr == nil {

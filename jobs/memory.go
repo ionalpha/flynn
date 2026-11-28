@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"sort"
 	"sync"
@@ -75,8 +76,9 @@ func NewMemory(opts ...Option) *MemoryQueue {
 }
 
 var (
-	_ Queue = (*MemoryQueue)(nil)
-	_ Waker = (*MemoryQueue)(nil)
+	_ Queue    = (*MemoryQueue)(nil)
+	_ Waker    = (*MemoryQueue)(nil)
+	_ Releaser = (*MemoryQueue)(nil)
 )
 
 // Ready implements [Waker]. Recover also signals it.
@@ -132,13 +134,14 @@ func (q *MemoryQueue) Claim(_ context.Context, p ClaimParams) ([]Job, error) {
 	defer q.mu.Unlock()
 
 	ready := make([]*Job, 0)
+	//ordered:ok each timeout touches only its job, and ready is sorted below by a total order
 	for _, j := range q.active[queue] {
 		if ExpiredExhausted(*j, now) {
 			MarkTimedOut(j, now)
 			q.evict(j) // deleting while ranging a map is safe in Go
 			continue
 		}
-		if Claimable(*j, now) {
+		if Claimable(*j, now) && Accepted(p, *j) {
 			ready = append(ready, j)
 		}
 	}
@@ -146,7 +149,7 @@ func (q *MemoryQueue) Claim(_ context.Context, p ClaimParams) ([]Job, error) {
 		return claimReady(ready, now, p.LeaseFor), nil
 	}
 	// The total order every backend uses, so all hand out the same jobs.
-	sort.Slice(ready, func(a, b int) bool {
+	sort.SliceStable(ready, func(a, b int) bool {
 		ja, jb := ready[a], ready[b]
 		if ja.RunAt != jb.RunAt {
 			return ja.RunAt < jb.RunAt
@@ -228,12 +231,33 @@ func (q *MemoryQueue) Recover(context.Context) (int, error) {
 	now := q.clk.Now().UnixNano()
 	q.mu.Lock()
 	n := 0
+	//ordered:ok each job is recovered on its own
 	for _, byID := range q.active {
+		//ordered:ok each job is recovered on its own
 		for _, j := range byID {
 			if j.State == StateRunning {
 				MarkRecovered(j, now)
 				n++
 			}
+		}
+	}
+	q.mu.Unlock()
+	if n > 0 {
+		Notify(q.ready)
+	}
+	return n, nil
+}
+
+// ReleasePayload implements [Releaser].
+func (q *MemoryQueue) ReleasePayload(_ context.Context, queue string, payload []byte) (int, error) {
+	now := q.clk.Now().UnixNano()
+	q.mu.Lock()
+	n := 0
+	//ordered:ok every match gets the same mark and only their count leaves
+	for _, j := range q.active[queue] {
+		if j.State == StateRunning && bytes.Equal(j.Payload, payload) {
+			MarkRecovered(j, now)
+			n++
 		}
 	}
 	q.mu.Unlock()

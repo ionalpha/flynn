@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"sync"
 
 	"github.com/ionalpha/flynn/governed"
 
 	"github.com/ionalpha/flynn/harness"
 	"github.com/ionalpha/flynn/learn"
 	"github.com/ionalpha/flynn/llm"
+	"github.com/ionalpha/flynn/sandbox"
 )
 
 // runInteractive runs the no-subcommand interactive session: a read-eval-print loop
@@ -41,6 +43,8 @@ func runInteractive(modelSpec, dataDir string, learnEnabled, verbose, plain bool
 		model    llm.Model
 		plan     harness.Plan
 		extAgent *externAgent
+		// source is where the resolved model came from, for the header.
+		source string
 	)
 	if name, cliModel, ok := externalAgentSpec(modelSpec); ok {
 		extAgent, err = resolveExternalAgent(ctx, name, cliModel, cwd)
@@ -51,14 +55,15 @@ func runInteractive(modelSpec, dataDir string, learnEnabled, verbose, plain bool
 		// each turn continues. It dies with the session.
 		defer extAgent.close()
 	} else {
-		var resolvedSpec string
-		model, plan, resolvedSpec, err = resolveModelOrOnboard(ctx, modelSpec, modelSpecExplicit, dataDir)
+		var resolved modelChoice
+		model, plan, resolved, err = resolveModelOrOnboard(ctx, modelSpec, currentModelOrigin(), dataDir)
 		if err != nil {
 			return err
 		}
 		// Report and drive the model that actually resolved, not the default spec that
 		// started resolution: a fallback to an already-configured provider changes it.
-		modelSpec = resolvedSpec
+		modelSpec = resolved.Spec
+		source = resolved.Source
 	}
 	store, err := openDataStore(ctx, dataDir)
 	if err != nil {
@@ -116,6 +121,7 @@ func runInteractive(modelSpec, dataDir string, learnEnabled, verbose, plain bool
 		signer:       signer,
 		dataDir:      dataDir,
 		modelSpec:    modelSpec,
+		modelSource:  source,
 		// The policy is the session's for its whole life; the prompter that resolves a
 		// pause is installed by whichever interface runs, because only one of them can ask.
 		gates: gateSetup{approve: reqApproval},
@@ -178,10 +184,36 @@ func (s *replSession) runLineMode(ctx context.Context, cwd string) error {
 	signal.Notify(sigCh, os.Interrupt)
 	defer signal.Stop(sigCh)
 
-	s.notice = func(text string) { _, _ = fmt.Fprintf(s.out, "  %s\n", text) }
-	_, _ = fmt.Fprintf(s.out, "flynn interactive session in %s (model: %s)\n", cwd, s.modelSpec)
-	_, _ = fmt.Fprintln(s.out, `type a message and press enter; /models to list models, /model <id> to switch; Ctrl-C cancels a turn, Ctrl-D or "exit" leaves.`)
+	s.notice = func(text string) { s.plainBlock(blockNotice, text) }
+	s.grantStatus = s.lineGrantStatus()
+	for _, l := range sessionBanner(nil, modelChoice{Spec: s.modelSpec, Source: s.modelSource}.String(), cwd, s.project) {
+		_, _ = fmt.Fprintln(s.out, l)
+	}
+	_, _ = fmt.Fprintln(s.out, `Ctrl-C cancels a turn; Ctrl-D or "exit" leaves.`)
 	return s.loop(ctx, in, sigCh)
+}
+
+// lineGrantStatus announces a long sandbox grant once, since a printed line
+// cannot be updated in place.
+func (s *replSession) lineGrantStatus() func(sandbox.GrantProgress) {
+	var waiting sync.Map
+	return func(p sandbox.GrantProgress) {
+		if p.Done {
+			waiting.Delete(p.Dir)
+			return
+		}
+		if _, said := waiting.LoadOrStore(p.Dir, true); !said {
+			s.plainBlock(blockNotice, grantStatusText(p, "Ctrl-C cancels"))
+		}
+	}
+}
+
+// plainBlock writes one unstyled block to the session's output, the line
+// interface's form of the shell's notices, errors and cancellations.
+func (s *replSession) plainBlock(k blockKind, text string) {
+	for _, l := range layBlock(nil, k, text, 0) {
+		_, _ = fmt.Fprintln(s.out, l)
+	}
 }
 
 // stdinIsTerminal reports whether standard input is an interactive terminal, so the

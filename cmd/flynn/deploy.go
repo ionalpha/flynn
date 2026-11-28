@@ -33,8 +33,11 @@ type deployArgs struct {
 // must come first, so a bare flag (or nothing) is a usage error rather than a deploy of
 // an extension named "--name".
 func parseDeployArgs(args []string) (deployArgs, error) {
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return deployArgs{}, errors.New("usage: flynn deploy <extension> [--name svc] [--target t] [json-input]")
+	if len(args) == 0 {
+		return deployArgs{}, usageErr("deploy")
+	}
+	if strings.HasPrefix(args[0], "-") {
+		return deployArgs{}, usageErrf("deploy", "the extension comes first, before %s", args[0])
 	}
 	fs := flag.NewFlagSet("deploy", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -226,7 +229,7 @@ func runServices(args []string, dataDir string) error {
 	case "rm", "remove":
 		run = servicesRemove
 	default:
-		return fmt.Errorf("services: unknown subcommand %q (want ls or rm)", args[0])
+		return unknownCommand("services", args[0])
 	}
 	ctx := context.Background()
 	rt, err := openIntegrationRuntime(ctx, dataDir)
@@ -256,7 +259,7 @@ func servicesList(ctx context.Context, rt *integrationRuntime, out io.Writer, _ 
 
 func servicesRemove(ctx context.Context, rt *integrationRuntime, out io.Writer, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: flynn services rm <name>")
+		return usageErr("services rm")
 	}
 	if err := rt.svc.Delete(ctx, args[0]); err != nil {
 		return err
