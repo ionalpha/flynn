@@ -22,7 +22,7 @@
       "name": "flynn-claude",
       "model": "claude-sonnet-5-5",
       "skipped": true,
-      "reason": "claude is not signed in to a Claude subscription for Flynn. Flynn keeps its own Claude Code sign-in, separate from yours, at ~\\AppData\\Roaming\\flynn\\claude. Sign in to it once with Claude Code's own login: $env:CLAUDE_CONFIG_DIR = '~\\AppData\\Roaming\\flynn\\claude'; claude auth login --claudeai; Remove-Item Env:CLAUDE_CONFIG_DIR"
+      "reason": "Flynn's own Claude Code sign-in is not set up"
     },
     {
       "name": "flynn-codex",

@@ -231,6 +231,9 @@ func prepareArm(ctx context.Context, env boardEnv, name string, f boardFlags, ta
 		}
 		defer func() { _ = os.RemoveAll(probe) }()
 		ea, err := env.driven(ctx, cli, model, probe)
+		if unsigned := (notSignedInError{}); errors.As(err, &unsigned) {
+			return skip(model, unsigned.summary())
+		}
 		if err != nil {
 			return skip(model, err.Error())
 		}

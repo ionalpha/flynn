@@ -292,7 +292,9 @@ func usdCell(t Tally) string {
 }
 
 // Markdown writes the board as the tables docs/scoreboard.md carries: the arms and why
-// any were skipped, a summary per arm, then each exercise per arm.
+// any were skipped, a summary per arm, then each exercise per arm. An arm with an
+// attempt that could not be evaluated has no per-exercise rows: it covers only part of
+// the board, and a count such as 0/3 beside a complete arm reads as a comparison.
 func (b Board) Markdown(w io.Writer) error {
 	var s strings.Builder
 	fmt.Fprintf(&s, "Generated %s.", b.Generated.UTC().Format(time.DateOnly))
@@ -351,16 +353,17 @@ func (b Board) Markdown(w io.Writer) error {
 	s.WriteString("| Exercise | Arm | Solved | USD per run | Wall s | Turns | Turns to first edit |\n")
 	s.WriteString("|---|---|---|---|---|---|---|\n")
 	for _, t := range b.ByExercise() {
-		solved := fmt.Sprintf("%d/%d", t.Solved, t.Runs)
-		switch {
-		case t.Runs == 0:
-			solved = "could not evaluate"
-		case t.Unevaluated > 0:
-			solved += fmt.Sprintf(" (%d could not be evaluated)", t.Unevaluated)
+		if _, ok := unevaluated[t.Arm]; ok {
+			continue
 		}
-		fmt.Fprintf(&s, "| %s | %s | %s | %s | %s | %s | %s |\n",
-			t.Exercise, t.Arm, solved, t.RunUSD.format("", 4),
+		fmt.Fprintf(&s, "| %s | %s | %d/%d | %s | %s | %s | %s |\n",
+			t.Exercise, t.Arm, t.Solved, t.Runs, t.RunUSD.format("", 4),
 			t.Wall.format("", 0), t.Turns.format("", 0), t.FirstUseful.format("", 0))
+	}
+	for _, a := range b.Arms {
+		if _, ok := unevaluated[a.Name]; ok {
+			fmt.Fprintf(&s, "\nThe `%s` attempts that did run are in the JSON and are not compared here, because the arm was not completed.\n", a.Name)
+		}
 	}
 	s.WriteString("\nMedians, with the range in brackets when the repeats disagree. Turns to first edit counts only the runs that edited a file. An attempt that could not be evaluated is in no figure but the spend.\n")
 	_, err := io.WriteString(w, s.String())

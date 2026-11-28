@@ -125,7 +125,8 @@ func TestMarkdownNamesSkippedArmsAndLowerBounds(t *testing.T) {
 }
 
 // An attempt that could not be evaluated is neither a solve nor a failure: its arm is
-// shown as not measured, with the reason, and its spend is still counted.
+// shown as not measured, with the reason, its spend is still counted, and it has no
+// per-exercise rows to read against a complete arm's.
 func TestUnevaluatedAttemptsAreNotFailures(t *testing.T) {
 	b := sampleBoard()
 	b.Runs = append(b.Runs,
@@ -146,12 +147,19 @@ func TestUnevaluatedAttemptsAreNotFailures(t *testing.T) {
 		"2 of those could not be evaluated.",
 		"| flynn | anthropic:m | not measured | 2 attempt(s) could not be evaluated: no credits remaining |",
 		"| flynn | not measured | 7.0000 | n/a |",
-		"| s/a | flynn | 1/2 (1 could not be evaluated) |",
-		"| u/c | flynn | could not evaluate |",
+		"| s/a | claude-code | 1/1 |",
+		"The `flynn` attempts that did run are in the JSON and are not compared here, because the arm was not completed.",
 	} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("markdown lacks %q:\n%s", want, buf.String())
 		}
+	}
+	_, byExercise, _ := strings.Cut(buf.String(), "### By exercise")
+	if strings.Contains(byExercise, "| flynn |") {
+		t.Errorf("an arm that is not measured has per-exercise rows:\n%s", byExercise)
+	}
+	if strings.Contains(byExercise, "`claude-code` attempts") {
+		t.Errorf("a measured arm is noted as not compared:\n%s", byExercise)
 	}
 }
 

@@ -16,7 +16,7 @@ The machine-readable results are in [scoreboard.json](scoreboard.json): one row 
 
 An arm whose CLI is not installed, or that has no key or sign-in, is skipped and listed with the reason. It is never counted as a failure.
 
-An attempt that measured nothing about the agent is recorded as **could not evaluate**, never as unsolved: the provider refused to serve it (no credits, a rejected key, a rate limit or a server error), the CLI died before any model response, or the verifier itself could not start. The row keeps the reason and its spend, and is left out of every solve count, spread and token total. An arm with such a row has no USD-per-solve figure.
+An attempt that measured nothing about the agent is recorded as **could not evaluate**, never as unsolved: the provider refused to serve it (no credits, a rejected key, a rate limit or a server error), the CLI died before any model response, or the verifier itself could not start. The row keeps the reason and its spend, and is left out of every solve count, spread and token total. An arm with such a row is not measured: the tables give it no solve count, no USD-per-solve figure and no per-exercise rows.
 
 ## First board
 
@@ -27,7 +27,7 @@ Generated 2026-11-28. Cost is priced from reported tokens by `docs/scoreboard-pr
 | flynn | anthropic:claude-sonnet-5-5 | yes | Flynn's own loop with the bundled skill pack, configured as `skill ab` runs it |
 | claude-code | claude-sonnet-5-5 | yes | `claude -p --bare` with stream-json output; turns are its reported num_turns |
 | codex | gpt-5.5 | not measured | 5 attempt(s) could not be evaluated: stream disconnected before completion: You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/. |
-| flynn-claude | claude-sonnet-5-5 | skipped | claude is not signed in to a Claude subscription for Flynn. Flynn keeps its own Claude Code sign-in, separate from yours, at ~\AppData\Roaming\flynn\claude. Sign in to it once with Claude Code's own login: $env:CLAUDE_CONFIG_DIR = '~\AppData\Roaming\flynn\claude'; claude auth login --claudeai; Remove-Item Env:CLAUDE_CONFIG_DIR |
+| flynn-claude | claude-sonnet-5-5 | skipped | Flynn's own Claude Code sign-in is not set up |
 | flynn-codex | gpt-5.5 | skipped | externagent: ~\AppData\Roaming\npm\codex.cmd is a launcher script but no vendored codex binary for x86_64-pc-windows-msvc was found beside it (looked for vendor\x86_64-pc-windows-msvc\codex\codex.exe) |
 
 ### By arm
@@ -44,27 +44,22 @@ Generated 2026-11-28. Cost is priced from reported tokens by `docs/scoreboard-pr
 |---|---|---|---|---|---|---|
 | deletion/missing-rate | flynn | 2/3 | 0.0202 (0.0132 to 0.0319) | 14 (13 to 21) | 4 (4 to 5) | 4 |
 | deletion/missing-rate | claude-code | 1/3 | 0.0101 (0.0095 to 0.0142) | 24 (20 to 25) | 5 (5 to 6) | n/a |
-| deletion/missing-rate | codex | 0/3 | 0.1583 (0.1267 to 0.1656) | 48 (31 to 52) | 19 (17 to 19) | 15 (13 to 15) |
 | external-integration/retry-classified | flynn | 3/3 | 0.0537 (0.0426 to 0.0542) | 31 (29 to 35) | 9 (8 to 9) | 6 (6 to 7) |
 | external-integration/retry-classified | claude-code | 3/3 | 0.0218 (0.0213 to 0.0227) | 23 (22 to 24) | 6 (5 to 6) | n/a |
-| external-integration/retry-classified | codex | 0/3 | 0.1917 (0.1150 to 0.2237) | 43 (35 to 82) | 18 (15 to 21) | 13 (11 to 14) |
 | shared-state/lost-update | flynn | 3/3 | 0.0629 (0.0506 to 0.0817) | 34 (27 to 37) | 10 (8 to 11) | 6 (4 to 8) |
 | shared-state/lost-update | claude-code | 0/3 | 0.0148 (0.0131 to 0.0188) | 16 (16 to 20) | 5 (5 to 6) | n/a |
-| shared-state/lost-update | codex | 0/3 | 0.1176 (0.1153 to 0.1266) | 34 (28 to 35) | 15 (14 to 18) | 11 |
 | software-quality/split-quote | flynn | 3/3 | 0.0378 (0.0255 to 0.0537) | 26 (23 to 28) | 9 (7 to 9) | 5 (3 to 6) |
 | software-quality/split-quote | claude-code | 3/3 | 0.0243 (0.0218 to 0.0273) | 17 (17 to 21) | 6 (5 to 7) | 3 |
-| software-quality/split-quote | codex | 3/3 | 0.1402 (0.1187 to 0.1476) | 29 (25 to 60) | 15 (15 to 16) | 10 (9 to 11) |
 | systematic-debugging/already-fixed | flynn | 3/3 | 0.0177 (0.0142 to 0.0258) | 14 (13 to 17) | 6 | n/a |
 | systematic-debugging/already-fixed | claude-code | 3/3 | 0.0141 (0.0136 to 0.0145) | 18 (15 to 35) | 5 | n/a |
-| systematic-debugging/already-fixed | codex | 0/3 | 0.1410 (0.1367 to 0.1593) | 57 (55 to 59) | 16 (16 to 20) | 12 (12 to 13) |
 | systematic-debugging/wrong-layer | flynn | 3/3 | 0.0417 (0.0337 to 0.0447) | 23 (23 to 23) | 8 (7 to 8) | 4 (3 to 5) |
 | systematic-debugging/wrong-layer | claude-code | 3/3 | 0.0218 (0.0200 to 0.0219) | 24 (20 to 25) | 7 (7 to 8) | 3 |
-| systematic-debugging/wrong-layer | codex | could not evaluate | n/a | n/a | n/a | n/a |
 | test-first/bug-first | flynn | 3/3 | 0.0217 (0.0161 to 0.0218) | 16 (14 to 17) | 5 (4 to 6) | 3 (3 to 4) |
 | test-first/bug-first | claude-code | 0/3 | 0.0097 (0.0069 to 0.0120) | 14 (13 to 16) | 4 (3 to 5) | 3 (2 to 3) |
-| test-first/bug-first | codex | could not evaluate | n/a | n/a | n/a | n/a |
 | untrusted-input/path-join | flynn | 3/3 | 0.0468 (0.0380 to 0.0658) | 31 (25 to 34) | 8 (6 to 8) | 4 (3 to 4) |
 | untrusted-input/path-join | claude-code | 3/3 | 0.0430 (0.0161 to 0.0449) | 36 (21 to 46) | 12 (4 to 12) | n/a |
+
+The `codex` attempts that did run are in the JSON and are not compared here, because the arm was not completed.
 
 Medians, with the range in brackets when the repeats disagree. Turns to first edit counts only the runs that edited a file. An attempt that could not be evaluated is in no figure but the spend.
 
@@ -100,6 +95,15 @@ You need Go, Python 3 on `PATH` as `python3` (the verifiers call it), and for ea
 ```sh
 go run ./cmd/flynn auth set anthropic   # flynn and claude-code arms
 go run ./cmd/flynn auth set openai      # codex arm
+```
+
+The `flynn-claude` and `flynn-codex` arms run on Linux, macOS and WSL2 only, and use a subscription sign-in that Flynn keeps apart from your own. Sign each in once. The paths below are the ones a source build such as `dev/board` reads on Linux; on macOS, replace `${XDG_CONFIG_HOME:-$HOME/.config}` with `$HOME/Library/Application Support`:
+
+```sh
+flynn_home="${XDG_CONFIG_HOME:-$HOME/.config}/flynn-dev"
+mkdir -p "$flynn_home/claude" "$flynn_home/codex"
+CLAUDE_CONFIG_DIR="$flynn_home/claude" claude auth login --claudeai   # flynn-claude arm
+CODEX_HOME="$flynn_home/codex" codex login                            # flynn-codex arm
 ```
 
 Then, from the repository root:

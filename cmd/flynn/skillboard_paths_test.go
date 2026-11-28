@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ionalpha/flynn/clock"
+	"github.com/ionalpha/flynn/externagent"
 	"github.com/ionalpha/flynn/governed"
 	"github.com/ionalpha/flynn/llm"
 	"github.com/ionalpha/flynn/skill/skillab"
@@ -106,6 +107,34 @@ func TestDrivenArmIsUnpricedAndAFailedStartIsNotAnAttempt(t *testing.T) {
 	}
 	if key := env.apiKey(context.Background(), "no-such-provider"); key != "" {
 		t.Errorf("an unknown provider has key %q", key)
+	}
+}
+
+// A skip reason is published, so a missing sign-in is named without the sign-in command
+// and the directory in it. Any other failure keeps its own words.
+func TestDrivenArmNamesAMissingSignInWithoutTheProcedure(t *testing.T) {
+	f := boardFlags{claudeModel: "c", codexModel: "x"}
+	skipped := func(arm string, r externagent.Readiness) string {
+		env := boardTestEnv(nil, nil)
+		env.driven = func(_ context.Context, cli, _, _ string) (*externAgent, error) {
+			return nil, readinessError(cli, r)
+		}
+		got := prepareArm(context.Background(), env, arm, f, nil, governed.ShellPolicy{}).status
+		if !got.Skipped {
+			t.Errorf("%s = %+v, want skipped", arm, got)
+		}
+		return got.Reason
+	}
+	for arm, want := range map[string]string{
+		armFlynnClaude: "Flynn's own Claude Code sign-in is not set up",
+		armFlynnCodex:  "Flynn's own Codex sign-in is not set up",
+	} {
+		if got := skipped(arm, externagent.Readiness{Available: true, Reason: "sign in once with: tool login"}); got != want {
+			t.Errorf("%s reason = %q, want %q", arm, got, want)
+		}
+		if got := skipped(arm, externagent.Readiness{Reason: "the CLI is not installed"}); got != "the CLI is not installed" {
+			t.Errorf("%s reason = %q, want the adapter's", arm, got)
+		}
 	}
 }
 
