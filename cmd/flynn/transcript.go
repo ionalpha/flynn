@@ -111,6 +111,11 @@ func (v *transcriptView) block(ev session.Event) screen.Component {
 		if ev.Fault == "" {
 			return nil
 		}
+	case session.KindSandboxGrant:
+		// The live line shows a wait while it lasts; the transcript keeps how it ended.
+		if ev.SandboxGrant != nil && ev.SandboxGrant.State == session.GrantStarted {
+			return nil
+		}
 	case session.KindToolCall, session.KindToolResult, session.KindActionRejected,
 		session.KindStalled, session.KindProjectContext, session.KindSelection:
 	default:
@@ -151,10 +156,6 @@ func (v *transcriptView) render(ev session.Event, width int) []string {
 	case session.KindSelection:
 		return layBlock(v.th, blockNotice, selectionLine(ev), width)
 	case session.KindSandboxGrant:
-		// The live line shows a wait while it lasts; the transcript keeps how it ended.
-		if ev.SandboxGrant != nil && ev.SandboxGrant.State == session.GrantStarted {
-			return nil
-		}
 		return layBlock(v.th, blockNotice, grantLine(ev), width)
 	default:
 		return nil
