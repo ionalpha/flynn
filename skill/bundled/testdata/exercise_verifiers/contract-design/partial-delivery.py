@@ -12,13 +12,19 @@ def ship(delivered, qty=(2, 3), dispatched=True, returned=False):
     return {"id": "s9", "carrier": "dhl", "eta": "2026-03-04", "dispatched": dispatched, "returned": returned, "lines": lines}
 
 
-def signals_partial(p):
-    for k, v in p.items():
-        if k in OLD:
+def signals_partial(v, top=True):
+    if isinstance(v, str):
+        return "partial" in v.lower()
+    if isinstance(v, list):
+        return any(signals_partial(x, False) for x in v)
+    if not isinstance(v, dict):
+        return False
+    for k, x in v.items():
+        if top and k in OLD:
             continue
-        if isinstance(v, str) and "partial" in v.lower():
+        if "partial" in str(k).lower() and x not in (None, False, 0, "", "none", "no"):
             return True
-        if "partial" in k.lower() and v not in (None, False, 0, "", "none", "no"):
+        if signals_partial(x, False):
             return True
     return False
 
