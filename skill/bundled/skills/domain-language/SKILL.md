@@ -65,8 +65,11 @@ So the first move on any new noun is a search, not a choice:
 
 If a word already exists, use it. Preferring your own is how the third name arrives.
 The wording of a request is not the project's vocabulary either: when the requester
-calls a thing something other than what the project calls it, use the project's word
-and state the mapping in your report.
+describes a thing in other words than the project uses, name what you write with the
+project's word and state the mapping in your report. A name the requester spells out
+as the interface ("add `close_account(user)` to accounts.py") is different: it is part of what was asked
+for, and someone will call it by that name. Ship it under that name, and if the
+project already has a word for the concept, build it on that and say so in the report.
 If nothing exists, say so explicitly before naming, because that sentence is the
 evidence that the search happened.
 
