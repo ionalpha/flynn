@@ -409,6 +409,21 @@ func resolveExternalAgent(ctx context.Context, name, model, workdir string) (*ex
 	return ea, nil
 }
 
+// notSignedInError is [readinessError]'s answer for an installed CLI with no sign-in.
+// Its message carries the command that signs in, which names a local directory, so a
+// caller that publishes the reason uses the summary instead.
+type notSignedInError struct{ name, reason string }
+
+func (e notSignedInError) Error() string { return e.reason }
+
+func (e notSignedInError) summary() string {
+	product := "Codex"
+	if e.name == "claude" {
+		product = "Claude Code"
+	}
+	return "Flynn's own " + product + " sign-in is not set up"
+}
+
 // readinessError returns nil for a ready CLI. A Refuse is terminal: the CLI cannot be
 // made to route its effects through the bridge. An onboarding gap (not installed, not
 // signed in) returns the adapter's own Reason, such as "run `codex login`". No API key
@@ -417,6 +432,8 @@ func readinessError(name string, r externagent.Readiness) error {
 	switch {
 	case r.Refuse:
 		return fmt.Errorf("%s cannot be governed as a backend: %s", name, r.Reason)
+	case r.Available && !r.LoggedIn:
+		return notSignedInError{name: name, reason: r.Reason}
 	case !r.Ready():
 		return fmt.Errorf("%s", r.Reason)
 	default:
