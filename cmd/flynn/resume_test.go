@@ -21,12 +21,49 @@ import (
 
 // blockingModel blocks in Generate until the context is cancelled, standing in for a
 // process killed while a model call is in flight: the run is interrupted mid-step, before
-// the step's job is completed, so the job is left leased by the dead worker.
-type blockingModel struct{}
+// the step's job is completed, so the job is left leased by the dead worker. A send on
+// entered (when set) says the call is in flight.
+type blockingModel struct{ entered chan<- struct{} }
 
-func (blockingModel) Generate(ctx context.Context, _ llm.Request) (llm.Response, error) {
+func (m blockingModel) Generate(ctx context.Context, _ llm.Request) (llm.Response, error) {
+	select {
+	case m.entered <- struct{}{}:
+	default:
+	}
 	<-ctx.Done()
 	return llm.Response{}, ctx.Err()
+}
+
+// interruptMidStep drives req and cancels it once its first model call is in flight,
+// returning the run's id. Cancelling on a timer instead raced the run's setup: on a
+// loaded race-enabled runner the timer could fire before the run had an id, or before
+// any step was leased, which is not the interruption the resume tests are about.
+func interruptMidStep(t *testing.T, req driveRequest) string {
+	t.Helper()
+	entered := make(chan struct{}, 1)
+	req.model = blockingModel{entered: entered}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	type outcome struct {
+		id  string
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		_, id, _, err := req.execute(ctx)
+		done <- outcome{id, err}
+	}()
+	select {
+	case <-entered:
+	case o := <-done:
+		t.Fatalf("run ended before its first model call: id %q, err %v", o.id, o.err)
+	}
+	cancel()
+	o := <-done
+	if o.id == "" {
+		t.Fatalf("no run id from the interrupted run: %v", o.err)
+	}
+	return o.id
 }
 
 // TestResumeContinuesInterruptedRun is the regression for the resume hang: a run is
@@ -45,12 +82,8 @@ func TestResumeContinuesInterruptedRun(t *testing.T) {
 	log := store.Log()
 
 	// First run: block in the model call, then cancel to simulate the kill mid-step.
-	ctx1, cancel1 := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel1()
-	var out1 bytes.Buffer
-	_, runID, _, _ := driveRequest{
-		out:       &out1,
-		model:     blockingModel{},
+	runID := interruptMidStep(t, driveRequest{
+		out:       &bytes.Buffer{},
 		plan:      harness.Plan{},
 		workdir:   dir,
 		objective: "do the task",
@@ -58,10 +91,7 @@ func TestResumeContinuesInterruptedRun(t *testing.T) {
 		rstore:    resources,
 		jq:        store.Jobs(),
 		log:       log,
-	}.execute(ctx1)
-	if runID == "" {
-		t.Fatal("no run id from the interrupted run")
-	}
+	})
 
 	// Resume with a model that finishes in one turn. This must converge quickly.
 	finish := llmtest.NewScripted(llmtest.SayText("resumed and finished the task"))
@@ -102,12 +132,10 @@ func TestResumeAdoptsARunStoredWithoutARecord(t *testing.T) {
 	}
 	resources := store.Resources(reg)
 	req := driveRequest{
-		out: &bytes.Buffer{}, model: blockingModel{}, workdir: t.TempDir(), objective: "do the task",
+		out: &bytes.Buffer{}, workdir: t.TempDir(), objective: "do the task",
 		system: defaultSystemPrompt, rstore: resources, jq: store.Jobs(), log: store.Log(),
 	}
-	firstCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	_, runID, _, _ := req.execute(firstCtx)
+	runID := interruptMidStep(t, req)
 
 	parked, err := resources.Get(ctx, goal.Kind, resource.Scope{}, runID)
 	if err != nil {
