@@ -18,7 +18,6 @@ import (
 	"github.com/ionalpha/flynn/llm"
 	"github.com/ionalpha/flynn/mission"
 	"github.com/ionalpha/flynn/resource"
-	"github.com/ionalpha/flynn/sandbox"
 	"github.com/ionalpha/flynn/skill/skilltool"
 	"github.com/ionalpha/flynn/state"
 )
@@ -39,9 +38,6 @@ func (s *replSession) runTurn(ctx context.Context, userText string, images []llm
 
 	turnCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	// A nil grantStatus reports nothing.
-	turnCtx = sandbox.WithGrantProgress(turnCtx, s.grantStatus)
-
 	if sigCh != nil {
 		watchStop := make(chan struct{})
 		defer close(watchStop)
@@ -130,7 +126,9 @@ func (s *replSession) runTurn(ctx context.Context, userText string, images []llm
 	// accumulates a container profile for every message the user sends.
 	defer func() { _ = run.Close() }()
 	done := make(chan struct{})
-	go func() { _ = run.Runtime().Start(turnCtx); close(done) }()
+	// Commands run under the runtime's context, so this is where their waits are seen.
+	runCtx := recordGrants(turnCtx, run.Session(), s.grantStatus)
+	go func() { _ = run.Runtime().Start(runCtx); close(done) }()
 
 	result, runErr := s.driveTurn(turnCtx, run, userText, images)
 
@@ -150,6 +148,9 @@ func (s *replSession) driveTurn(turnCtx context.Context, run *governed.Run, user
 		return "", err
 	}
 	if s.started {
+		if err := adoptNamedRun(turnCtx, s.out, run, s.runID, s.cwd); err != nil {
+			return "", err
+		}
 		if err := run.Resume(turnCtx, s.runID); err != nil {
 			return "", err
 		}
@@ -171,6 +172,7 @@ func (s *replSession) driveTurn(turnCtx context.Context, run *governed.Run, user
 	// A resumed run reaches here with its id already known, so this is the first point
 	// at which every kind of turn has a stream to write the decision to.
 	if !s.projectRecorded {
+		recordModelChoice(turnCtx, s.out, s.store.Log(), modelChoice{Spec: s.modelSpec, Source: s.modelSource}, s.runID)
 		recordProjectDecision(turnCtx, s.out, s.store.Log(), s.project, s.runID)
 		recordSelection(turnCtx, s.out, s.store.Log(), s.selection, s.runID)
 		s.projectRecorded = true

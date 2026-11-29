@@ -83,6 +83,8 @@ func (r driveRequest) execute(ctx context.Context) (result, source string, trans
 	}
 	runCtx, cancel := context.WithCancel(prepared)
 	defer cancel()
+	// A run with no status line prints its waits on a sandbox grant, and records them.
+	runCtx = recordGrants(runCtx, run.Session(), printGrantProgress(w))
 	done := make(chan struct{})
 	go func() { _ = run.Runtime().Start(runCtx); close(done) }()
 
@@ -105,6 +107,19 @@ func (r driveRequest) execute(ctx context.Context) (result, source string, trans
 	cancel()
 	<-done
 	return result, run.ID(), transcript, runErr
+}
+
+// adoptNamedRun prepares a run the operator named for resuming: one stored
+// without a working directory or grant takes this invocation's, and says so.
+func adoptNamedRun(ctx context.Context, out io.Writer, run *governed.Run, id, workdir string) error {
+	adopted, err := run.Adopt(ctx, id)
+	if err != nil {
+		return err
+	}
+	if adopted {
+		_, _ = fmt.Fprintf(out, "  note: this run recorded no working directory or tool grant; recorded this invocation's (%s)\n", workdir)
+	}
+	return nil
 }
 
 // ledgerOutcome reads the run's goal after it settles and says how much of its plan was
@@ -181,6 +196,9 @@ func (r driveRequest) assembly() assembly {
 func (r driveRequest) announce(w io.Writer, run *governed.Run) {
 	c := r.cfg
 	_, _ = fmt.Fprintf(w, "  run %s\n", run.ID())
+	if line := modelLine(c.model); line != "" {
+		_, _ = fmt.Fprintln(w, line)
+	}
 	if gated := governed.GatedActions(governed.ApprovalPolicy(c.gates.approve)); len(gated) > 0 {
 		how := "refused, nothing here can prompt"
 		if c.gates.prompter != nil {
@@ -196,11 +214,24 @@ func (r driveRequest) announce(w io.Writer, run *governed.Run) {
 	}
 }
 
+// modelLine is the header line naming the model a run resolved to and where that came
+// from. A run that resolved none (an external agent drives its own) says nothing.
+func modelLine(m modelChoice) string {
+	if m.Spec == "" {
+		return ""
+	}
+	return "  model: " + m.String()
+}
+
 // begin starts the run's goal. A resumed run re-drives its existing goal, preserving its
 // recorded progress, rather than opening a new one; the subscription taken before this
 // replays the prior conversation first, then tails the rest live.
 func (r driveRequest) begin(ctx context.Context, run *governed.Run) error {
 	if r.resumeID != "" {
+		recordModelChoice(ctx, r.out, r.log, r.cfg.model, r.resumeID)
+		if err := adoptNamedRun(ctx, r.out, run, r.resumeID, r.workdir); err != nil {
+			return err
+		}
 		if err := run.Resume(ctx, r.resumeID); err != nil {
 			return err
 		}
@@ -213,6 +244,7 @@ func (r driveRequest) begin(ctx context.Context, run *governed.Run) error {
 	recordSelection(ctx, r.out, r.log, r.cfg.selection, run.ID())
 	// The run's stream exists once the goal is submitted, which is the earliest the
 	// decision can be written to it.
+	recordModelChoice(ctx, r.out, r.log, r.cfg.model, run.ID())
 	recordProjectDecision(ctx, r.out, r.log, r.cfg.project, run.ID())
 	return nil
 }
